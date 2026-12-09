@@ -24,6 +24,7 @@ constexpr size_t MAX_HTML_INPUT_BYTES = 4096;
 constexpr size_t MAX_HTML_SCAN_BYTES = 16 * 1024;
 constexpr size_t MAX_TITLE_BYTES = 256;
 constexpr size_t MAX_METADATA_BYTES = 160;
+constexpr size_t MAX_CONTEXT_BYTES = 1024;
 
 // Buffered output avoids allocating a full JSON record on the X3.
 class RecordWriter {
@@ -328,6 +329,18 @@ bool VocabularyStore::append(const VocabularyContext& context, const std::string
     record.raw("null");
   } else {
     record.number(context.startOffset);
+  }
+  if (context.cloze) {
+    record.raw(",\"cloze\":true,\"context\":");
+    record.quoted(context.context, MAX_CONTEXT_BYTES);
+    record.raw(",\"context_word_start\":");
+    if (context.contextWordStart == UINT32_MAX) {
+      record.raw("null");
+    } else {
+      record.number(context.contextWordStart);
+    }
+    record.raw(",\"context_word_len\":");
+    record.number(context.contextWordLen);
   }
   record.raw("}\n");
 

@@ -125,7 +125,11 @@ class ZhLookupActivity final : public Activity {
   // Sets `tradOnPinyin` when omitting `【trad】` from the title row lets a larger font fit.
   int titleFontFor(const Reading& rd, int avail, bool& tradOnPinyin) const;
   int titleCharFont(int font, const char* ch) const;
+  bool buildVocabularyEntry(std::string& word, std::string& definition) const;
+  bool extractParagraphContext(int targetPageIndex, uint32_t targetSource, int wordChars, std::string& outContext,
+                               uint32_t& outWordStart, uint32_t& outWordLen) const;
   void saveToVocabulary();
+  void saveClozeToVocabulary();
 
   // Jump mode
   void startJump();
@@ -205,7 +209,8 @@ class ZhLookupActivity final : public Activity {
   std::vector<PopupPage> popupPages;
   int popupPage = 0;
   int tabWidth = 0;
-  uint32_t lastSavedEntry = UINT32_MAX;  // one record per word when it is reopened in a row
+  uint32_t lastSavedEntry = UINT32_MAX;   // one record per word when it is reopened in a row
+  uint32_t clozeSavedEntry = UINT32_MAX;  // tracks whether current popup word was saved as a Cloze
 
   // Jump mode: rarest-first visible words, paged in batches of 16.
   std::vector<uint16_t> jumpOrder;

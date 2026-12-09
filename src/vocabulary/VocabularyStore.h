@@ -13,6 +13,10 @@ struct VocabularyContext {
   uint16_t page = 0;
   uint16_t spine = 0;
   uint32_t startOffset = UINT32_MAX;
+  bool cloze = false;
+  std::string context;
+  uint32_t contextWordStart = UINT32_MAX;
+  uint32_t contextWordLen = 0;
 };
 
 class VocabularyStore {

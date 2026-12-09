@@ -11,6 +11,7 @@
 #include <Utf8.h>
 
 #include <algorithm>
+#include <cctype>
 #include <climits>
 #include <cstdio>
 #include <cstring>
@@ -632,19 +633,74 @@ void ZhLookupActivity::fitPopupHeight() {
   popupFit = std::min(popupHeight, content + 2 * (POPUP_PAD + POPUP_BORDER));
 }
 
-void ZhLookupActivity::saveToVocabulary() {
-  if (!vocabularyFor || !SETTINGS.vocabularyHistoryEnabled || matchCount == 0) return;
-  const zh::WordMatch& m = matches[matchIndex];
-  if (m.entryOff == lastSavedEntry || selStart + m.len > chars.size()) return;
-  const size_t got = zh::sharedDict().readEntry(m.entryOff, entryBuf.get(), ENTRY_BUF_BYTES);
-  if (got == 0) return;
+namespace {
 
-  std::string word;
+struct PageWordRef {
+  const TextBlock* block;
+  uint16_t idx;
+};
+
+bool needsAsciiSpaceBetween(const char prev, const char next) {
+  const auto p = static_cast<unsigned char>(prev);
+  const auto n = static_cast<unsigned char>(next);
+  if (p >= 0x80 || n >= 0x80) return false;
+  const bool prevWordLike = std::isalnum(p) || p == '.' || p == ',' || p == ';' || p == ':' || p == '!' || p == '?' ||
+                            p == ')' || p == ']' || p == '"' || p == '\'';
+  const bool nextWordLike = std::isalnum(n) || n == '(' || n == '[' || n == '"';
+  return prevWordLike && nextWordLike;
+}
+
+void appendBlockWord(std::string& dst, const char* text, const size_t len) {
+  if (!text || len == 0) return;
+  if (!dst.empty() && needsAsciiSpaceBetween(dst.back(), text[0])) {
+    dst.push_back(' ');
+  }
+  dst.append(text, len);
+}
+
+void collectPageWords(const Page& src, std::vector<PageWordRef>& out) {
+  out.clear();
+  for (const auto& elem : src.elements) {
+    if (!elem || elem->getTag() != TAG_PageLine) continue;
+    const TextBlock* block = static_cast<const PageLine*>(elem.get())->getBlock();
+    if (!block) continue;
+    const uint16_t wc = block->wordCount();
+    for (uint16_t i = 0; i < wc; ++i) {
+      out.push_back({block, i});
+    }
+  }
+}
+
+void trimContextWindow(std::string& ctx, uint32_t& wordStart, uint32_t& wordEnd, const size_t maxBytes) {
+  if (ctx.size() <= maxBytes) return;
+  const size_t mid = (static_cast<size_t>(wordStart) + static_cast<size_t>(wordEnd)) / 2;
+  size_t winStart = mid > maxBytes / 2 ? mid - maxBytes / 2 : 0;
+  if (winStart > wordStart) winStart = wordStart;
+  while (winStart < wordStart && (static_cast<unsigned char>(ctx[winStart]) & 0xC0) == 0x80) {
+    ++winStart;
+  }
+  size_t winLen = std::min(ctx.size() - winStart, maxBytes);
+  winLen = utf8SafeTruncateBuffer(ctx.data() + winStart, winLen);
+  ctx = ctx.substr(winStart, winLen);
+  wordStart -= static_cast<uint32_t>(winStart);
+  wordEnd = static_cast<uint32_t>(std::min<size_t>(wordEnd - winStart, ctx.size()));
+}
+
+}  // namespace
+
+bool ZhLookupActivity::buildVocabularyEntry(std::string& word, std::string& definition) const {
+  if (matchCount == 0) return false;
+  const zh::WordMatch& m = matches[matchIndex];
+  if (selStart + m.len > chars.size()) return false;
+  const size_t got = zh::sharedDict().readEntry(m.entryOff, entryBuf.get(), ENTRY_BUF_BYTES);
+  if (got == 0) return false;
+
+  word.clear();
   for (size_t i = selStart; i < selStart + m.len; ++i) utf8AppendCodepoint(cps[i], word);
   // Plain text, one reading after another:
   //   xué xí ㄒㄩㄝˊ ㄒㄧˊ 學習
   //   1. to learn
-  std::string definition;
+  definition.clear();
   if (m.hsk) definition += "HSK " + std::to_string(m.hsk) + "\n";
   zh::EntryReader entry(entryBuf.get(), got);
   zh::EntryReading er;
@@ -668,12 +724,200 @@ void ZhLookupActivity::saveToVocabulary() {
       s = e + 1;
     }
   }
+  return !word.empty() && !definition.empty();
+}
+
+bool ZhLookupActivity::extractParagraphContext(const int targetPageIndex, const uint32_t targetSource,
+                                               const int wordChars, std::string& outContext, uint32_t& outWordStart,
+                                               uint32_t& outWordLen) const {
+  constexpr size_t MAX_CONTEXT_BYTES = 1024;
+  outContext.clear();
+  outWordStart = UINT32_MAX;
+  outWordLen = 0;
+  if (wordChars <= 0 || targetPageIndex < 0 || targetPageIndex >= pageCount) return false;
+
+  std::unique_ptr<Page> loadedTarget;
+  const Page* curPage = nullptr;
+  if (targetPageIndex == pageIndex && page) {
+    curPage = page.get();
+  } else {
+    loadedTarget = loadPage(targetPageIndex);
+    curPage = loadedTarget.get();
+  }
+  if (!curPage) return false;
+
+  std::vector<PageWordRef> curWords;
+  collectPageWords(*curPage, curWords);
+  if (curWords.empty()) return false;
+
+  size_t targetFlat = curWords.size();
+  for (size_t i = 0; i < curWords.size(); ++i) {
+    if (targetSource != UINT32_MAX && curWords[i].block->wordSourceRange(curWords[i].idx).start == targetSource) {
+      targetFlat = i;
+      break;
+    }
+  }
+  if (targetFlat == curWords.size()) return false;
+
+  size_t pStart = targetFlat;
+  while (pStart > 0 && !curWords[pStart].block->wordStartsParagraph(curWords[pStart].idx)) {
+    --pStart;
+  }
+  const bool foundStart = curWords[pStart].block->wordStartsParagraph(curWords[pStart].idx);
+
+  size_t pEnd = targetFlat + 1;
+  while (pEnd < curWords.size() && !curWords[pEnd].block->wordStartsParagraph(curWords[pEnd].idx)) {
+    ++pEnd;
+  }
+  const bool foundEnd = pEnd < curWords.size();
+
+  std::string ctx;
+  ctx.reserve(256);
+  uint32_t wordStart = UINT32_MAX;
+  uint32_t wordEnd = UINT32_MAX;
+  int remainingHan = wordChars;
+
+  const auto scanTokenHan = [&](const char* text, const size_t tokenBase, const bool isFirstToken) {
+    const auto* p = reinterpret_cast<const unsigned char*>(text);
+    const auto* base = p;
+    while (*p && remainingHan > 0) {
+      const unsigned char* before = p;
+      const uint32_t cp = utf8NextCodepoint(&p);
+      if (cp == 0) break;
+      if (zh::isHan(cp)) {
+        if (isFirstToken && wordStart == UINT32_MAX) {
+          wordStart = static_cast<uint32_t>(tokenBase + static_cast<size_t>(before - base));
+        }
+        if (wordStart != UINT32_MAX) {
+          --remainingHan;
+          if (remainingHan == 0) {
+            wordEnd = static_cast<uint32_t>(tokenBase + static_cast<size_t>(p - base));
+          }
+        }
+      }
+    }
+  };
+
+  for (size_t k = pStart; k < pEnd; ++k) {
+    const char* text = curWords[k].block->wordText(curWords[k].idx);
+    const size_t len = curWords[k].block->wordTextLen(curWords[k].idx);
+    if (!ctx.empty() && len > 0 && needsAsciiSpaceBetween(ctx.back(), text[0])) {
+      ctx.push_back(' ');
+    }
+    const size_t tokenBase = ctx.size();
+    ctx.append(text, len);
+    if (k == targetFlat) {
+      scanTokenHan(text, tokenBase, true);
+    } else if (k > targetFlat && remainingHan > 0) {
+      scanTokenHan(text, tokenBase, false);
+    }
+  }
+
+  // Release any extra loaded target page before loading neighbor pages to keep peak RAM low.
+  loadedTarget.reset();
+  curWords.clear();
+  curWords.shrink_to_fit();
+
+  if (!foundStart && targetPageIndex > 0) {
+    if (auto prevPage = loadPage(targetPageIndex - 1)) {
+      std::vector<PageWordRef> prevWords;
+      collectPageWords(*prevPage, prevWords);
+      if (!prevWords.empty()) {
+        size_t s = prevWords.size() - 1;
+        while (s > 0 && !prevWords[s].block->wordStartsParagraph(prevWords[s].idx)) {
+          --s;
+        }
+        std::string prefix;
+        for (size_t k = s; k < prevWords.size(); ++k) {
+          appendBlockWord(prefix, prevWords[k].block->wordText(prevWords[k].idx),
+                          prevWords[k].block->wordTextLen(prevWords[k].idx));
+        }
+        if (!prefix.empty()) {
+          if (!ctx.empty() && needsAsciiSpaceBetween(prefix.back(), ctx.front())) {
+            prefix.push_back(' ');
+          }
+          const uint32_t shift = static_cast<uint32_t>(prefix.size());
+          if (wordStart != UINT32_MAX) wordStart += shift;
+          if (wordEnd != UINT32_MAX) wordEnd += shift;
+          prefix.append(ctx);
+          ctx = std::move(prefix);
+        }
+      }
+    }
+  }
+
+  if (!foundEnd && targetPageIndex + 1 < pageCount) {
+    if (auto nextPage = loadPage(targetPageIndex + 1)) {
+      std::vector<PageWordRef> nextWords;
+      collectPageWords(*nextPage, nextWords);
+      for (size_t k = 0; k < nextWords.size(); ++k) {
+        if (nextWords[k].block->wordStartsParagraph(nextWords[k].idx)) break;
+        const char* text = nextWords[k].block->wordText(nextWords[k].idx);
+        const size_t len = nextWords[k].block->wordTextLen(nextWords[k].idx);
+        if (!ctx.empty() && len > 0 && needsAsciiSpaceBetween(ctx.back(), text[0])) {
+          ctx.push_back(' ');
+        }
+        const size_t tokenBase = ctx.size();
+        ctx.append(text, len);
+        if (remainingHan > 0) {
+          scanTokenHan(text, tokenBase, false);
+        }
+      }
+    }
+  }
+
+  if (ctx.empty() || wordStart == UINT32_MAX || wordEnd == UINT32_MAX || wordEnd <= wordStart) {
+    return false;
+  }
+  trimContextWindow(ctx, wordStart, wordEnd, MAX_CONTEXT_BYTES);
+  outContext = std::move(ctx);
+  outWordStart = wordStart;
+  outWordLen = wordEnd - wordStart;
+  return outWordLen > 0 && outWordStart + outWordLen <= outContext.size();
+}
+
+void ZhLookupActivity::saveToVocabulary() {
+  if (!vocabularyFor || !SETTINGS.vocabularyHistoryEnabled || matchCount == 0) return;
+  const zh::WordMatch& m = matches[matchIndex];
+  if (m.entryOff == lastSavedEntry) return;
+
+  std::string word;
+  std::string definition;
+  if (!buildVocabularyEntry(word, definition)) return;
+
   // Context characters belong to the neighbouring pages.
   const int page = selStart < firstOn ? pageIndex - 1 : selStart >= endOn ? pageIndex + 1 : pageIndex;
   if (VocabularyStore::append(vocabularyFor(page, chars[selStart].source), word, word, definition, false)) {
     lastSavedEntry = m.entryOff;
   } else {
     LOG_ERR("VOCAB", "Could not save Chinese lookup");
+  }
+}
+
+void ZhLookupActivity::saveClozeToVocabulary() {
+  if (!vocabularyFor || matchCount == 0) return;
+  const zh::WordMatch& m = matches[matchIndex];
+  if (m.entryOff == clozeSavedEntry) return;
+
+  std::string word;
+  std::string definition;
+  if (!buildVocabularyEntry(word, definition)) return;
+
+  const int targetPage = selStart < firstOn ? pageIndex - 1 : selStart >= endOn ? pageIndex + 1 : pageIndex;
+  VocabularyContext ctx = vocabularyFor(targetPage, chars[selStart].source);
+  ctx.cloze = true;
+  if (!extractParagraphContext(targetPage, chars[selStart].source, m.len, ctx.context, ctx.contextWordStart,
+                               ctx.contextWordLen)) {
+    // Fallback to the word itself if paragraph extraction fails (e.g. missing source offsets).
+    ctx.context = word;
+    ctx.contextWordStart = 0;
+    ctx.contextWordLen = static_cast<uint32_t>(word.size());
+  }
+  if (VocabularyStore::append(ctx, word, word, definition, false)) {
+    clozeSavedEntry = m.entryOff;
+    lastSavedEntry = m.entryOff;
+  } else {
+    LOG_ERR("VOCAB", "Could not save Chinese Cloze");
   }
 }
 
@@ -906,6 +1150,16 @@ void ZhLookupActivity::drawPopup() {
     renderer.drawText(smallFont, textX, ly, lines[k].c_str(), true);
     ly += smallLineHeight;
   }
+  // Saved Cloze badge on the bottom-left border.
+  if (matchCount > 0 && clozeSavedEntry == matches[matchIndex].entryOff) {
+    const char* badge = " Cloze ";
+    const int bw = renderer.getTextWidth(SMALL_FONT_ID, badge);
+    const int bh = renderer.getLineHeight(SMALL_FONT_ID);
+    const int bx = x + 12;
+    const int by = y + h - bh / 2 - 2;
+    renderer.fillRect(bx, by, bw, bh, true);
+    renderer.drawText(SMALL_FONT_ID, bx, by, badge, false);
+  }
   // Page position on the bottom border.
   if (popupPages.size() > 1) {
     char pos[16];
@@ -1039,7 +1293,11 @@ void ZhLookupActivity::drawFrame() {
     return;
   }
   if (focus == Focus::Popup) {
-    b2 = tr(STR_ZH_SHORTER);
+    if (matchCount > 1) {
+      b2 = tr(STR_ZH_SHORTER);
+    } else if (matchCount == 1) {
+      b2 = clozeSavedEntry == matches[matchIndex].entryOff ? "Saved" : "Cloze";
+    }
     b3 = "<";
   }
   const auto labels = mappedInput.mapDirectionalLabels(b1, b2, b3, b4, tr(STR_DIR_UP), tr(STR_DIR_DOWN));
@@ -1144,6 +1402,7 @@ void ZhLookupActivity::handleInput() {
   bool changed = false;
   bool exit = false;
   bool save = false;
+  bool saveCloze = false;
   {
     RenderLock lock;
     const Focus wasFocus = focus;
@@ -1170,9 +1429,13 @@ void ZhLookupActivity::handleInput() {
         if (step(right) && popupPage + 1 < static_cast<int>(popupPages.size())) ++popupPage, changed = true;
         if (step(up)) stepStart(-1), changed = true;
         if (step(down)) stepStart(1), changed = true;
-        if (confirm == PRESS && matchCount > 1) {
+        if (confirm == RELEASE_SHORT && matchCount > 1) {
           matchIndex = (matchIndex + 1) % matchCount;
           buildPopup();
+          changed = true;
+        }
+        if (confirm == HOLD && matchCount > 0) {
+          saveCloze = true;
           changed = true;
         }
         if (back == PRESS) {
@@ -1211,6 +1474,7 @@ void ZhLookupActivity::handleInput() {
     cancel();
     return;
   }
+  if (saveCloze) saveClozeToVocabulary();  // save before redraw so the Cloze badge renders on this frame
   if (changed) requestUpdate();
   if (save) saveToVocabulary();  // after the redraw request: the SD write must not delay it
 }
