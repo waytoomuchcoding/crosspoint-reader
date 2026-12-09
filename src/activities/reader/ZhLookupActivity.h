@@ -128,7 +128,6 @@ class ZhLookupActivity final : public Activity {
   bool buildVocabularyEntry(std::string& word, std::string& definition) const;
   bool extractParagraphContext(int targetPageIndex, uint32_t targetSource, int wordChars, std::string& outContext,
                                uint32_t& outWordStart, uint32_t& outWordLen) const;
-  void saveToVocabulary();
   void saveClozeToVocabulary();
 
   // Jump mode
@@ -209,7 +208,6 @@ class ZhLookupActivity final : public Activity {
   std::vector<PopupPage> popupPages;
   int popupPage = 0;
   int tabWidth = 0;
-  uint32_t lastSavedEntry = UINT32_MAX;   // one record per word when it is reopened in a row
   uint32_t clozeSavedEntry = UINT32_MAX;  // tracks whether current popup word was saved as a Cloze
 
   // Jump mode: rarest-first visible words, paged in batches of 16.

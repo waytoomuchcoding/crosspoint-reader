@@ -876,24 +876,6 @@ bool ZhLookupActivity::extractParagraphContext(const int targetPageIndex, const 
   return outWordLen > 0 && outWordStart + outWordLen <= outContext.size();
 }
 
-void ZhLookupActivity::saveToVocabulary() {
-  if (!vocabularyFor || !SETTINGS.vocabularyHistoryEnabled || matchCount == 0) return;
-  const zh::WordMatch& m = matches[matchIndex];
-  if (m.entryOff == lastSavedEntry) return;
-
-  std::string word;
-  std::string definition;
-  if (!buildVocabularyEntry(word, definition)) return;
-
-  // Context characters belong to the neighbouring pages.
-  const int page = selStart < firstOn ? pageIndex - 1 : selStart >= endOn ? pageIndex + 1 : pageIndex;
-  if (VocabularyStore::append(vocabularyFor(page, chars[selStart].source), word, word, definition, false)) {
-    lastSavedEntry = m.entryOff;
-  } else {
-    LOG_ERR("VOCAB", "Could not save Chinese lookup");
-  }
-}
-
 void ZhLookupActivity::saveClozeToVocabulary() {
   if (!vocabularyFor || matchCount == 0) return;
   const zh::WordMatch& m = matches[matchIndex];
@@ -915,7 +897,6 @@ void ZhLookupActivity::saveClozeToVocabulary() {
   }
   if (VocabularyStore::append(ctx, word, word, definition, false)) {
     clozeSavedEntry = m.entryOff;
-    lastSavedEntry = m.entryOff;
   } else {
     LOG_ERR("VOCAB", "Could not save Chinese Cloze");
   }
@@ -1401,7 +1382,6 @@ void ZhLookupActivity::handleInput() {
 
   bool changed = false;
   bool exit = false;
-  bool save = false;
   bool saveCloze = false;
   {
     RenderLock lock;
@@ -1440,7 +1420,6 @@ void ZhLookupActivity::handleInput() {
         }
         if (back == PRESS) {
           consume(keyBack);
-          save = true;
           focus = Focus::Cursor;
           cursor = charMode ? static_cast<int>(selStart) : wordContaining(selStart);
           changed = true;
@@ -1487,5 +1466,4 @@ void ZhLookupActivity::handleInput() {
   }
   if (saveCloze) saveClozeToVocabulary();  // save before redraw so the Cloze badge renders on this frame
   if (changed) requestUpdate();
-  if (save) saveToVocabulary();  // after the redraw request: the SD write must not delay it
 }
