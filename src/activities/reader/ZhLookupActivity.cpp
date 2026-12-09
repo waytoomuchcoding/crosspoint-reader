@@ -1370,9 +1370,9 @@ void ZhLookupActivity::handleInput() {
       key.down = false;
       return wasLong ? NONE : RELEASE_SHORT;
     }
-    if (!key.down) return NONE;
+    if (!key.down || key.longFired) return NONE;
     if (repeats) return repeatDue(key, now) ? REPEAT : NONE;
-    if (!key.longFired && now - key.since >= HOLD_MS) {
+    if (now - key.since >= HOLD_MS) {
       key.longFired = true;
       return HOLD;
     }
@@ -1458,10 +1458,21 @@ void ZhLookupActivity::handleInput() {
         break;
     }
     if (focus != wasFocus) {
-      consume(keyLeft);
-      consume(keyRight);
-      consume(keyUp);
-      consume(keyDown);
+      // Suppress any held button across the focus switch (including remapped Jump
+      // buttons and post-refresh repeats) until the physical button is released.
+      const bool nowInJump = focus == Focus::Jump;
+      const auto consumeHeld = [&](Key& key, const B btn) {
+        key.longFired = true;
+        if (mappedInput.isPressed(btn)) {
+          key.down = true;
+        }
+      };
+      consumeHeld(keyLeft, nowInJump ? jumpB3 : B::ScreenLeft);
+      consumeHeld(keyRight, nowInJump ? jumpB4 : B::ScreenRight);
+      consumeHeld(keyUp, nowInJump ? jumpUp : B::ScreenUp);
+      consumeHeld(keyDown, nowInJump ? jumpDn : B::ScreenDown);
+      consumeHeld(keyConfirm, B::Confirm);
+      consumeHeld(keyBack, B::Back);
     }
     if (changed) {
       lastMove = now;
