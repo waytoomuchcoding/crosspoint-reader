@@ -8,6 +8,9 @@ name: Build & Publish SD Card Fonts
 # Requires a repository secret FONTS_REPO_TOKEN — a fine-grained PAT (or
 # classic PAT) with contents:write permission on the target fonts repo.
 on:
+  push:
+    tags:
+      - 'sd-fonts-build'
   workflow_dispatch:
     inputs:
       only:
