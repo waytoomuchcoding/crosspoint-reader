@@ -586,6 +586,10 @@ RASTER_DPI = 150
 # Sizes are then pixel sizes (24 = 2x a 12 px font). Works for bitmap-only
 # fonts (BDF/PCF strikes) too. 0 = off.
 PIXEL_NATIVE = 0
+# Bitonal mode (--bitonal): render outline fonts in 1-bit monochrome with
+# native hinting + FreeType dropout control at standard point sizes (150 DPI),
+# setting the bitonal flag so e-ink devices skip the grayscale AA pass.
+BITONAL = False
 # Pixel mode: bold styles without their own font file are the regular glyphs
 # smeared one font pixel to the right (classic X11 bitmap bold).
 SYNTHETIC_BOLD = False
@@ -668,6 +672,8 @@ def rasterize_font_style(fontfile, size, intervals, style_id=0, force_autohint=F
     load_flags = freetype.FT_LOAD_RENDER
     if PIXEL_NATIVE:
         load_flags |= freetype.FT_LOAD_TARGET_MONO | freetype.FT_LOAD_NO_HINTING
+    elif BITONAL:
+        load_flags |= freetype.FT_LOAD_TARGET_MONO
     if force_autohint:
         load_flags |= freetype.FT_LOAD_FORCE_AUTOHINT
 
@@ -735,7 +741,7 @@ def rasterize_font_style(fontfile, size, intervals, style_id=0, force_autohint=F
 
             bitmap = f.glyph.bitmap
             embolden = PIXEL_NATIVE and SYNTHETIC_BOLD and style_id in (1, 3)
-            if PIXEL_NATIVE:
+            if PIXEL_NATIVE or BITONAL:
                 bitmap = _ScaledBitmap(bitmap, scale, embolden)
 
             # Build 4-bit greyscale bitmap (same logic as fontconvert.py).
@@ -941,8 +947,9 @@ def generate_cpfont_multistyle(style_fonts, size, intervals, output_path,
     HEADER_SIZE = 32
     STYLE_TOC_ENTRY_SIZE = 32
     # Bit 0: 2-bit greyscale bitmaps (always). Bit 1: bitonal — every pixel is
-    # fully on or off (pixel-native fonts), so pages need no anti-aliasing pass.
-    flags = 1 | (2 if PIXEL_NATIVE else 0)
+    # fully on or off (pixel-native or 1-bit monochrome fonts), so pages need
+    # no anti-aliasing pass.
+    flags = 1 | (2 if (PIXEL_NATIVE or BITONAL) else 0)
     style_count = len(style_fonts)
 
     # Rasterize each style
@@ -1051,6 +1058,9 @@ def main():
     parser.add_argument("--pixel-native", dest="pixel_native", type=int, default=0,
                         help="Pixel font mode: the font's native pixel size. Sizes become pixel sizes "
                              "and must be multiples of it; glyphs are rendered 1-bit and enlarged.")
+    parser.add_argument("--bitonal", dest="bitonal", action="store_true",
+                        help="1-bit monochrome mode for outline fonts: renders with native hinting "
+                             "and dropout control, and sets the bitonal flag to skip grayscale AA.")
     parser.add_argument("--synthetic-bold", dest="synthetic_bold", action="store_true",
                         help="Pixel mode: add a bold style made by smearing the regular glyphs one pixel right.")
     parser.add_argument("--max-intervals", dest="max_intervals", type=int, default=4000,
@@ -1086,9 +1096,10 @@ def main():
                         help="Fallback font file for bold-italic style.")
 
     args = parser.parse_args()
-    global RASTER_DPI, PIXEL_NATIVE, SYNTHETIC_BOLD, MAX_INTERVALS
+    global RASTER_DPI, PIXEL_NATIVE, BITONAL, SYNTHETIC_BOLD, MAX_INTERVALS
     RASTER_DPI = args.dpi
     PIXEL_NATIVE = args.pixel_native
+    BITONAL = args.bitonal
     SYNTHETIC_BOLD = args.synthetic_bold
     MAX_INTERVALS = args.max_intervals
     if SYNTHETIC_BOLD and not PIXEL_NATIVE:

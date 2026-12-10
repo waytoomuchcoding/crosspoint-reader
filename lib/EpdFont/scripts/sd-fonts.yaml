@@ -424,3 +424,107 @@ families:
     styles:
       regular: {url: "https://raw.githubusercontent.com/fonts-archive/MaruBuri/977eeff68d1d40bcef341f09c1f56cce1903bb8a/MaruBuri-SemiBold.otf"}
       bold:    {url: "https://raw.githubusercontent.com/fonts-archive/MaruBuri/977eeff68d1d40bcef341f09c1f56cce1903bb8a/MaruBuri-Bold.otf"}
+
+  # ── Chinese (CJK) ──────────────────────────────────────────────────────
+  # Bitonal variants render in pure 1-bit B&W with native hinting + dropout
+  # control so e-ink pages skip the grayscale AA pass for fast page turns.
+  # AA variants use 2-bit 4-level grayscale anti-aliasing for smoother strokes.
+
+  - name: LXGWWenKai
+    description: "LXGW WenKai Screen literary Kaiti, 1-bit fast B&W (Chinese)"
+    scripts: [cjk]
+    intervals: latin-ext,punctuation,symbols,zh
+    sizes: [12, 13, 15, 17, 19]
+    bitonal: true
+    max_intervals: 128
+    styles:
+      regular: {url: "https://github.com/lxgw/LxgwWenKai-Screen/releases/download/v1.530/LXGWWenKaiGBScreen.ttf"}
+
+  - name: LXGWWenKaiAA
+    description: "LXGW WenKai Screen literary Kaiti, 2-bit anti-aliased (Chinese)"
+    scripts: [cjk]
+    intervals: latin-ext,punctuation,symbols,zh
+    sizes: [12, 13, 15, 17, 19]
+    max_intervals: 128
+    styles:
+      regular: {url: "https://github.com/lxgw/LxgwWenKai-Screen/releases/download/v1.530/LXGWWenKaiGBScreen.ttf"}
+
+  - name: LXGWNeoZhiSong
+    description: "LXGW Neo ZhiSong book Songti, 1-bit fast B&W (Chinese)"
+    scripts: [cjk]
+    intervals: latin-ext,punctuation,symbols,zh
+    sizes: [12, 13, 15, 17, 19]
+    bitonal: true
+    max_intervals: 128
+    styles:
+      regular: {url: "https://github.com/lxgw/LxgwNeoZhiSong/releases/download/v1.071/LXGWNeoZhiSong.ttf"}
+
+  - name: LXGWNeoZhiSongAA
+    description: "LXGW Neo ZhiSong book Songti, 2-bit anti-aliased (Chinese)"
+    scripts: [cjk]
+    intervals: latin-ext,punctuation,symbols,zh
+    sizes: [12, 13, 15, 17, 19]
+    max_intervals: 128
+    styles:
+      regular: {url: "https://github.com/lxgw/LxgwNeoZhiSong/releases/download/v1.071/LXGWNeoZhiSong.ttf"}
+
+  - name: ZhuqueFangsong
+    description: "Zhuque Fangsong classical literary print, 1-bit fast B&W (Chinese)"
+    scripts: [cjk]
+    intervals: latin-ext,punctuation,symbols,zh
+    sizes: [13, 15, 17, 19]
+    bitonal: true
+    max_intervals: 128
+    styles:
+      regular:
+        url: "https://github.com/TrionesType/zhuque/releases/download/v0.212/ZhuqueFangsong-v0.212.zip"
+        zip_member: "ZhuqueFangsong-Regular.ttf"
+
+  - name: ZhuqueFangsongAA
+    description: "Zhuque Fangsong classical literary print, 2-bit anti-aliased (Chinese)"
+    scripts: [cjk]
+    intervals: latin-ext,punctuation,symbols,zh
+    sizes: [13, 15, 17, 19]
+    max_intervals: 128
+    styles:
+      regular:
+        url: "https://github.com/TrionesType/zhuque/releases/download/v0.212/ZhuqueFangsong-v0.212.zip"
+        zip_member: "ZhuqueFangsong-Regular.ttf"
+
+  - name: KingHwaOldSong
+    description: "KingHwa OldSong 1961 vintage lead-type Songti, 1-bit fast B&W (Chinese)"
+    scripts: [cjk]
+    intervals: latin-ext,punctuation,symbols,zh
+    sizes: [12, 13, 15, 17, 19]
+    bitonal: true
+    max_intervals: 128
+    styles:
+      regular: {url: "https://raw.githubusercontent.com/cntrump/imitation_typeface_fonts/main/%E4%BA%AC%E8%8F%AF%E8%80%81%E5%AE%8B%E4%BD%93v2.002.ttf"}
+
+  - name: KingHwaOldSongAA
+    description: "KingHwa OldSong 1961 vintage lead-type Songti, 2-bit anti-aliased (Chinese)"
+    scripts: [cjk]
+    intervals: latin-ext,punctuation,symbols,zh
+    sizes: [12, 13, 15, 17, 19]
+    max_intervals: 128
+    styles:
+      regular: {url: "https://raw.githubusercontent.com/cntrump/imitation_typeface_fonts/main/%E4%BA%AC%E8%8F%AF%E8%80%81%E5%AE%8B%E4%BD%93v2.002.ttf"}
+
+  - name: LXGWZhenKai
+    description: "LXGW ZhenKai Slab bold brush Kaiti, 1-bit fast B&W (Chinese)"
+    scripts: [cjk]
+    intervals: latin-ext,punctuation,symbols,zh
+    sizes: [12, 13, 15, 17, 19]
+    bitonal: true
+    max_intervals: 128
+    styles:
+      regular: {url: "https://github.com/lxgw/LxgwZhenKai/releases/download/v0.828/LXGWZhenKaiSlabGB-Regular.ttf"}
+
+  - name: LXGWZhenKaiAA
+    description: "LXGW ZhenKai Slab bold brush Kaiti, 2-bit anti-aliased (Chinese)"
+    scripts: [cjk]
+    intervals: latin-ext,punctuation,symbols,zh
+    sizes: [12, 13, 15, 17, 19]
+    max_intervals: 128
+    styles:
+      regular: {url: "https://github.com/lxgw/LxgwZhenKai/releases/download/v0.828/LXGWZhenKaiSlabGB-Regular.ttf"}

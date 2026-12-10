@@ -35,6 +35,7 @@ import threading
 import time
 import socket
 import urllib.request
+import zipfile
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
@@ -166,6 +167,14 @@ def resolve_font_path(style_spec: dict, family_name: str, style_name: str) -> Pa
         filename = url.rsplit("/", 1)[-1]
         dest = DOWNLOAD_DIR / family_name / filename
         resolved = download_font(url, dest)
+        if "zip_member" in style_spec:
+            member = style_spec["zip_member"]
+            extracted = DOWNLOAD_DIR / family_name / Path(member).name
+            if not extracted.exists():
+                with zipfile.ZipFile(resolved) as zf:
+                    with zf.open(member) as src, open(extracted, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+            resolved = extracted
     else:
         raise ValueError(f"{family_name}/{style_name}: must have 'path' or 'url'")
 
@@ -231,6 +240,10 @@ def build_family(
 
     if family.get("force_autohint", False):
         cmd.append("--force-autohint")
+    if family.get("bitonal", False):
+        cmd.append("--bitonal")
+    if "max_intervals" in family:
+        cmd.extend(["--max-intervals", str(family["max_intervals"])])
 
     # Run fontconvert_sdcard.py
     start = time.monotonic()
