@@ -88,36 +88,45 @@ jobs:
             --output dist/fonts.json \
             --descriptions-from lib/EpdFont/scripts/sd-fonts.yaml
 
-      - name: Publish versioned release to fonts repo
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          VERSIONED="${{ steps.tags.outputs.versioned }}"
-          TITLE="SD Card Fonts (${VERSIONED#sd-fonts-})"
-
-          gh release create "$VERSIONED" dist/* \
-            --repo "${{ env.FONTS_REPO }}" \
-            --title "$TITLE" \
-            --notes "Pre-built \`.cpfont\` font files for CrossPoint Reader.
-
-          Download individual files or use **Settings > System > Manage Fonts** on the device.
-
-          See [SD Card Fonts documentation](https://github.com/${{ github.repository }}/blob/main/docs/sd-card-fonts.md) for details."
-
-      - name: Update stable tag for device downloads
+      - name: Publish sd-fonts release (rate-limit safe)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           BASE="${{ steps.tags.outputs.base }}"
+          TITLE="SD Card Fonts (${BASE#sd-fonts-})"
 
-          # Delete the old stable release for this m/b pair (the versioned releases are kept)
-          gh release delete "$BASE" --repo "${{ env.FONTS_REPO }}" --yes 2>/dev/null || true
+          # Ensure release exists without stealing the Latest badge from firmware OTA releases.
+          if ! gh release view "$BASE" --repo "${{ env.FONTS_REPO }}" >/dev/null 2>&1; then
+            gh release create "$BASE" \
+              --repo "${{ env.FONTS_REPO }}" \
+              --title "$TITLE" \
+              --latest=false \
+              --notes "Pre-built \`.cpfont\` font files for CrossPoint Reader (manifest v${{ steps.versions.outputs.metadata }}, binary format v${{ steps.versions.outputs.binary }}).
 
-          gh release create "$BASE" dist/* \
-            --repo "${{ env.FONTS_REPO }}" \
-            --title "SD Card Fonts (${BASE#sd-fonts-})" \
-            --notes "Current font build for manifest v${{ steps.versions.outputs.metadata }}, binary format v${{ steps.versions.outputs.binary }}. Devices with this firmware version download from this release.
+          Use **Settings > System > Manage Fonts** on the device to download individual font families."
+          fi
 
-          This is revision **${{ steps.tags.outputs.revision }}** — see [\`${{ steps.tags.outputs.versioned }}\`](https://github.com/${{ env.FONTS_REPO }}/releases/tag/${{ steps.tags.outputs.versioned }}) for the immutable copy.
+          # Upload assets one at a time with pacing + backoff to avoid GitHub's secondary rate limit.
+          upload_one() {
+            local file="$1"
+            local attempt=1
+            while [ "$attempt" -le 5 ]; do
+              if gh release upload "$BASE" "$file" --repo "${{ env.FONTS_REPO }}" --clobber; then
+                return 0
+              fi
+              local wait=$((attempt * 30))
+              echo "Upload failed for $file (attempt $attempt/5); sleeping ${wait}s..."
+              sleep "$wait"
+              attempt=$((attempt + 1))
+            done
+            echo "ERROR: failed to upload $file after 5 attempts" >&2
+            return 1
+          }
 
-          Download individual files or use **Settings > System > Manage fonts** on the device."
+          for f in dist/*.cpfont dist/LICENSE; do
+            [ -f "$f" ] || continue
+            upload_one "$f"
+            sleep 1
+          done
+          # Upload fonts.json last so devices only see the manifest once all assets exist.
+          upload_one dist/fonts.json
