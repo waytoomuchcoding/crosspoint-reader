@@ -39,6 +39,10 @@ class SdCardFontSystem {
   /// Also re-discovers if the registry has been marked dirty (e.g. by web upload).
   void ensureLoaded(GfxRenderer& renderer);
 
+  /// Unload all SD card fonts (reader, variants, and UI CJK fallbacks) and
+  /// restore built-in UI fonts to reclaim heap before memory-heavy TLS work.
+  void unloadAll(GfxRenderer& renderer);
+
   /// Resolve an SD card font ID from family name + reader point size.
   /// Returns 0 if not found. Used by CrossPointSettings::getReaderFontId().
   int resolveFontId(const char* familyName, uint8_t pointSize) const;

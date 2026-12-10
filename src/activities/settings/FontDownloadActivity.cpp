@@ -158,9 +158,10 @@ bool FontDownloadActivity::internString(const char* text, StrRef& outRef) {
 }
 
 bool FontDownloadActivity::fetchAndParseManifest() {
-  if (auto* fcm = renderer.getFontCacheManager()) {
-    fcm->releaseSdFontCaches();
-  }
+  // Unload SD card fonts (including CJK UI fallbacks and interval tables) to
+  // reclaim heap before TLS + manifest JSON parsing. onExit() restarts after
+  // Wi-Fi use so they reload cleanly afterward.
+  sdFontSystem.unloadAll(renderer);
   // Rescan installed families before any TLS or JSON buffers exist. The rescan
   // frees and reallocates every registry entry, which fragments the heap if it
   // runs while the manifest DOM and the catalog arena are live.
@@ -535,13 +536,11 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
   }
   requestUpdateAndWait();
 
-  // Rebuildable SD-font caches (glyph/kern arenas, CJK fallback tables) can
-  // hold tens of KB the TLS session needs; release them up front rather than
-  // starving the transfer. They repopulate on demand after the download.
-  if (auto* fcm = renderer.getFontCacheManager()) {
-    fcm->releaseSdFontCaches();
-    LOG_DBG("FONT", "Free heap after SD font cache release: %d bytes", ESP.getFreeHeap());
-  }
+  // Release SD fonts + caches up front so the TLS session has maximum
+  // contiguous heap on the ESP32-C3 (no PSRAM).
+  sdFontSystem.unloadAll(renderer);
+  LOG_DBG("FONT", "Free heap after SD font unload: %u bytes (max block %u)", ESP.getFreeHeap(),
+          ESP.getMaxAllocHeap());
 
   // Check before touching the family directory so a failed update leaves the
   // installed family unchanged.

@@ -526,6 +526,16 @@ bool SdCardFontSystem::familyHasHan(const SdCardFontFamilyInfo& fam) const {
   return regular && regular->hasCodepoint(0x4E00);
 }
 
+void SdCardFontSystem::unloadAll(GfxRenderer& renderer) {
+  if (auto* fcm = renderer.getFontCacheManager()) {
+    fcm->releaseSdFontCaches();
+  }
+  unloadCpfonts(renderer);
+#if CROSSPOINT_VECTOR_FONTS
+  unloadTtf(renderer);
+#endif
+}
+
 void SdCardFontSystem::unloadCpfonts(GfxRenderer& renderer) {
   cpfontVariants_.clear();  // the manager owns and frees the fonts themselves
   uiOnlyFallbacks_ = false;
